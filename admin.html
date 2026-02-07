@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="tk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aýtäç Admin | Hasabat we Dolandyryş</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --gold: #D4AF37; --dark: #2C1B10; }
+        body { font-family: sans-serif; background: #f0f2f5; padding: 15px; margin: 0; }
+        .top-nav { background: var(--dark); padding: 15px; display: flex; justify-content: space-between; align-items: center; border-radius: 12px; margin-bottom: 20px; border-bottom: 4px solid var(--gold); }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        .stat-card { background: white; padding: 10px; border-radius: 10px; text-align: center; border-top: 3px solid var(--gold); }
+        .card { background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        input, button { width: 100%; padding: 12px; margin-top: 10px; border-radius: 8px; border: 1px solid #ddd; box-sizing: border-box; }
+        .btn-add { background: var(--dark); color: var(--gold); font-weight: bold; border: none; cursor: pointer; }
+        .btn-excel { background: #217346; color: white; border: none; font-weight: bold; cursor: pointer; margin-top: 15px; }
+        .btn-site { background: var(--gold); color: var(--dark); padding: 8px 15px; border-radius: 8px; font-weight: bold; text-decoration: none; font-size: 0.8rem; }
+        .tort-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+        .tort-card { background: #fff; border: 1px solid #eee; padding: 10px; border-radius: 10px; text-align: center; }
+        .tort-card img { width: 100%; height: 90px; object-fit: cover; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="top-nav">
+    <h3 style="color:var(--gold); margin:0;">Admin</h3>
+    <a href="index.html" class="btn-site">🏠 Saýta Geç</a>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card"><small>Günlik</small><br><b id="s-day">0</b></div>
+    <div class="stat-card"><small>Aýlyk</small><br><b id="s-month">0</b></div>
+    <div class="stat-card"><small>Ýyllyk</small><br><b id="s-year">0</b></div>
+</div>
+
+<div class="card">
+    <h4 style="margin:0 0 10px 0;">📊 Hasabat Eksport</h4>
+    <button class="btn-excel" onclick="downloadExcel()">📊 Excel (CSV) hökmünde ýükle</button>
+    <div id="top-3-list" style="font-size: 0.85rem; margin-top:15px; border-top:1px solid #eee; padding-top:10px;">
+        <b>🔥 Top 3 Satylan:</b><br><span id="top-text">Ýüklenýär...</span>
+    </div>
+</div>
+
+<div class="card">
+    <h4 style="margin:0;">🎂 Täze Tort Goş</h4>
+    <p id="next-code" style="color:var(--gold); font-weight:bold; margin:10px 0 0 0;">Kody: #...</p>
+    <input type="number" id="t_price" placeholder="Bahasy (TMT)">
+    <input type="number" id="t_old" placeholder="Köne baha (Skidka)">
+    <input type="text" id="t_img" placeholder="Surat URL linki">
+    <button class="btn-add" onclick="addTort()">Baza Goş</button>
+</div>
+
+<div class="card">
+    <h4>📦 Ähli Tortlar</h4>
+    <div id="tort-list" class="tort-list"></div>
+</div>
+
+<script>
+    const SB_URL = 'https://hddxxbduedytmmjvmzgi.supabase.co'; 
+    const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJIZiI6ImhkZHh4YmR1ZWR5dG1tanZtemdpIiewicm9sZSI6ImFub24iLCJpYXQiOjE3NzA0NTM3MzksImV4cCI6MjA4NjAyOTczOX0.MpEPzfH4IevEsR2I7MTTk3aBfoNdzgSXp1vJIX8FDI0';
+    const _supabase = supabase.createClient(SB_URL, SB_KEY);
+
+    async function init() {
+        await loadStats();
+        await loadTorts();
+        await getNextCode();
+    }
+
+    async function loadStats() {
+        const { data: orders } = await _supabase.from('orders').select('*');
+        let day=0, month=0, year=0, counts={};
+        const now = new Date();
+        
+        orders.forEach(o => {
+            const d = new Date(o.created_at);
+            const amt = parseFloat(o.amount || 0);
+            if(d.toDateString() === now.toDateString()) day += amt;
+            if(d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) month += amt;
+            if(d.getFullYear() === now.getFullYear()) year += amt;
+
+            let names = o.tort_name.split('• ');
+            names.forEach(n => { if(n) { let key = n.split(' (')[0]; counts[key] = (counts[key]||0)+1; }});
+        });
+
+        document.getElementById('s-day').innerText = day + " TMT";
+        document.getElementById('s-month').innerText = month + " TMT";
+        document.getElementById('s-year').innerText = year + " TMT";
+
+        let sorted = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,3);
+        document.getElementById('top-text').innerHTML = sorted.map((s,i)=> `${i+1}. ${s[0]} (${s[1]} sargyt)`).join('<br>');
+    }
+
+    async function downloadExcel() {
+        const { data: orders } = await _supabase.from('orders').select('*').order('created_at', {ascending:false});
+        let csv = "\ufeffSene,Musderi,Telefon,Sargyt,Jemi\n";
+        orders.forEach(o => {
+            csv += `${new Date(o.created_at).toLocaleDateString()},${o.customer_name},${o.customer_phone},"${o.tort_name.replace(/\n/g, ' ')}",${o.amount}\n`;
+        });
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Aytac_Hasabat.csv";
+        link.click();
+    }
+
+    async function getNextCode() {
+        const { data } = await _supabase.from('torts').select('name').order('id', {ascending:false}).limit(1);
+        let num = 101;
+        if(data && data.length > 0) num = parseInt(data[0].name.replace('#','')) + 1;
+        document.getElementById('next-code').innerText = "Indiki kod: #" + num;
+        return "#" + num;
+    }
+
+    async function addTort() {
+        const p = document.getElementById('t_price').value;
+        const o = document.getElementById('t_old').value;
+        const i = document.getElementById('t_img').value;
+        if(!p || !i) return alert("Maglumat ýetmez!");
+        const code = await getNextCode();
+        await _supabase.from('torts').insert([{ name: code, price: p, old_price: o||null, image: i }]);
+        location.reload();
+    }
+
+    async function loadTorts() {
+        const { data } = await _supabase.from('torts').select('*').order('id', {ascending:false});
+        document.getElementById('tort-list').innerHTML = data.map(t => `
+            <div class="tort-card">
+                <img src="${t.image}">
+                <p style="font-size:0.75rem; margin:5px 0;"><b>${t.name}</b></p>
+                <button onclick="del(${t.id})" style="background:red; color:white; border:none; padding:3px; font-size:0.6rem; border-radius:3px;">Öçür</button>
+            </div>
+        `).join('');
+    }
+
+    async function del(id) { if(confirm("Öçürmeli?")) { await _supabase.from('torts').delete().eq('id', id); location.reload(); } }
+
+    init();
+</script>
+</body>
+</html>
